@@ -701,7 +701,7 @@ function PromoScreensaver({ src, paused }: { src: string; paused: boolean }) {
       timer = setTimeout(() => {
         setFade(true);
         setVisible((current) => !current);
-      }, 7000);
+      }, 10000);
     };
     restart();
     document.addEventListener("pointerdown", restart, true);
