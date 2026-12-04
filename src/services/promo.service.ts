@@ -4,6 +4,7 @@ export interface Promo {
   _id: string;
   title: string;
   imageMobile: string;
+  imageDesktop?: string;
   link?: string;
   type: "tablet" | "app" | "kiosk";
   category: "custom" | "generic";

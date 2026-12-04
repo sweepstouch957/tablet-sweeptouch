@@ -662,12 +662,12 @@ function Frame({
  * Devuelve `undefined` si la tienda no tiene promos: ahi manda el arte de
  * respaldo del diseno, que es lo que se ve hoy.
  */
-function useStorePromoArt(storeId?: string, intervalMs = 6000, paused = false) {
+function useStorePromoArt(storeId: string | undefined, portrait: boolean, intervalMs = 6000, paused = false) {
   const { data } = usePromos("tablet", storeId);
   // Imágenes y videos: el Slot pinta <video> cuando corresponde. Un video dura lo que dura
   // (pasa al siguiente al terminar); una imagen, `intervalMs`.
   const list = (data ?? [])
-    .map((p) => p.imageMobile)
+    .map((p) => portrait ? p.imageMobile : p.imageDesktop)
     .filter((src): src is string => !!src);
   const key = list.join("|");
 
@@ -769,7 +769,7 @@ export default function KioskLayout2026({ store }: Props) {
   const support = useSupportSession();
   const [supportOpen, setSupportOpen] = useState(false);
 
-  const { src: promoArt, next: nextPromo } = useStorePromoArt(store?._id, 6000, supportOpen);
+  const { src: promoArt, next: nextPromo } = useStorePromoArt(store?._id, portrait, 6000, supportOpen);
 
   /* Arte del opt-in: manda lo que Marketing cargue en el sorteo desde el panel
      (Sweepstakes → crear/editar). Los archivos estáticos quedan de respaldo:
@@ -946,10 +946,10 @@ export default function KioskLayout2026({ store }: Props) {
     </>
   );
 
-  const screensaver = store?.slug === "c-town-supermarket-442-main-street-hartford-ct-united-states--06118" ? (
+  const screensaver = store?.slug === "c-town-supermarket-442-main-street-hartford-ct-united-states--06118" && promoArt ? (
     <PromoScreensaver
       key={store._id}
-      src={promoArt || (portrait ? PROMO_PORTRAIT : PROMO_LANDSCAPE)}
+      src={promoArt}
       paused={privacyOpen || scanOpen || loginOpen || drawerOpen || thanksOpen || surveyOpen || supportOpen || isPending}
     />
   ) : null;
