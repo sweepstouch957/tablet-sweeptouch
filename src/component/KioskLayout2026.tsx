@@ -68,14 +68,14 @@ const DEMO = {
 /* ── Arte del opt-in (WIN A FREE TV) ─────────────────────────────────────────
    Vienen las dos orientaciones porque los huecos son opuestos: en apaisado el
    panel es alto y angosto (343×500) y en vertical el hero es una franja ancha
-   (768×232). Estirar una sola version en el otro hueco recorta el titular o el
-   "1 LUCKY WINNER", que es justo lo que la pieza tiene que comunicar. */
+   (768×232). Cada orientación usa su propia pieza navideña para conservar
+   la composición y el titular de la promoción. */
 /* Arte al pie del ticket impreso — el mismo que usaba el flujo viejo. */
 const TICKET_ART =
   "https://res.cloudinary.com/dg9gzic4s/image/upload/v1751982268/chiquitoy_ioyhpp.jpg";
 
-const OPTIN_V = "/optin-vertical.png";
-const OPTIN_H = "/optin-horizontal.png";
+const OPTIN_V = "/kiosk2026/christmas-tv-vertical.jpeg";
+const OPTIN_H = "/kiosk2026/christmas-tv-horizontal.jpeg";
 const PROMO_LANDSCAPE = "/kiosk2026/discounts-tablet-landscape.png";
 const PROMO_PORTRAIT = "/kiosk2026/discounts-tablet-portrait.png";
 
