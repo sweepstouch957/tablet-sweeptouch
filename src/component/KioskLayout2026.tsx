@@ -667,7 +667,7 @@ function useStorePromoArt(storeId: string | undefined, portrait: boolean, interv
   // Imágenes y videos: el Slot pinta <video> cuando corresponde. Un video dura lo que dura
   // (pasa al siguiente al terminar); una imagen, `intervalMs`.
   const list = (data ?? [])
-    .map((p) => portrait ? p.imageMobile : p.imageDesktop)
+    .map((p) => portrait ? (p.imageMobile || p.imageDesktop) : (p.imageDesktop || p.imageMobile))
     .filter((src): src is string => !!src);
   const key = list.join("|");
 
