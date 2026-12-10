@@ -285,7 +285,7 @@ export const ATTRACT_CSS = `
   .kiosk-m-bulb{position:absolute;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;
     background:radial-gradient(circle at 40% 35%,rgba(255,240,200,.35),rgba(80,50,20,.6) 55%,#1a0d04 100%);
     box-shadow:0 0 0 3px #b07a10,0 0 0 4px #ffd36a,0 0 0 6px #4a2a00,0 2px 6px 5px rgba(0,0,0,.6)}
-  .kiosk-m-bulb i{position:absolute;inset:0;border-radius:50%;opacity:var(--a,0);
+  .kiosk-m-bulb i{position:absolute;inset:0;border-radius:50%;opacity:var(--a,0);will-change:opacity;
     background:radial-gradient(circle at 42% 38%,#fff 0 30%,hsl(var(--h,44) var(--s,100%) 66%) 68%,hsl(var(--h,44) var(--s,100%) 46%) 100%);
     box-shadow:0 0 10px 3px hsl(var(--h,44) var(--s,100%) 60%),0 0 36px 13px hsl(var(--h,44) var(--s,100%) 50% / .5)}
 
@@ -439,7 +439,13 @@ export function JackpotMarquee({
       return;
     }
 
+    // 30 cuadros por segundo alcanzan para los focos (los patrones cambian
+    // cada 55–150 ms) y dejan la mitad del tiempo libre para la explosión.
+    let lastPaint = 0;
     const loop = (now: number) => {
+      raf = requestAnimationFrame(loop);
+      if (now - lastPaint < 32) return;
+      lastPaint = now;
       vtRef.current += Math.min(50, now - prev);
       prev = now;
       const vt = vtRef.current;
@@ -459,7 +465,6 @@ export function JackpotMarquee({
         const [a, c] = ph.f(b, t, p, uTop);
         paint(b, Math.max(0, Math.min(1, a)), Array.isArray(c) ? c : PAL[c % 3]);
       }
-      raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);

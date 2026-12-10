@@ -62,10 +62,14 @@ const CSS = `
   .kbd-root[data-hidden="true"]{opacity:0}
   .kbd-canvas{position:absolute;inset:0;width:100%;height:100%}
   .kbd-head{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;perspective:900px}
-  .kbd-wrap{text-align:center;transform-style:preserve-3d;opacity:0}
-  .kbd-line{display:block;font-family:"Arial Black","Impact",system-ui,sans-serif;font-weight:900;line-height:.92;letter-spacing:.02em;color:#ffd54a;
-    -webkit-text-stroke:2px #fff6cf;
-    text-shadow:0 1px 0 #e9b322,0 2px 0 #dca516,0 3px 0 #cf970c,0 4px 0 #c28a05,0 5px 0 #b57e02,0 6px 0 #a87200,0 7px 0 #9a6700,0 8px 0 #8c5c00,
+  .kbd-wrap{text-align:center;transform-style:preserve-3d;opacity:0;will-change:transform,opacity}
+  /* Sin -webkit-text-stroke: en Android no hay Arial Black y la letra de
+     respaldo está hecha de piezas superpuestas; el stroke dibujaba el borde
+     de cada pieza y se veían "trazos raros" adentro de las letras. El
+     contorno claro sale de sombras en 8 direcciones, que no tienen ese
+     problema. Archivo (cargada por la app) es el respaldo en la tablet. */
+  .kbd-line{display:block;font-family:"Arial Black",var(--font-archivo),"Impact",sans-serif;font-weight:900;line-height:.92;letter-spacing:.02em;color:#ffd54a;
+    text-shadow:2px 0 0 #fff6cf,-2px 0 0 #fff6cf,0 -2px 0 #fff6cf,1.4px 1.4px 0 #fff6cf,-1.4px 1.4px 0 #fff6cf,1.4px -1.4px 0 #fff6cf,-1.4px -1.4px 0 #fff6cf,0 1px 0 #e9b322,0 2px 0 #dca516,0 3px 0 #cf970c,0 4px 0 #c28a05,0 5px 0 #b57e02,0 6px 0 #a87200,0 7px 0 #9a6700,0 8px 0 #8c5c00,
       0 14px 18px rgba(0,0,0,.55),0 0 40px rgba(255,200,60,.35)}
   .kbd-big{font-size:var(--s1)}
   .kbd-word{font-size:var(--s2)}
@@ -73,7 +77,7 @@ const CSS = `
   .kbd-wrap.out{animation:kbdOut .45s ease-in forwards}
   @keyframes kbdIn{0%{opacity:0;transform:translateZ(-600px) rotateX(75deg) scale(.3)}60%{opacity:1}100%{opacity:1;transform:translateZ(0) rotateX(0) scale(1)}}
   @keyframes kbdFloat{0%{opacity:1;transform:rotateY(-10deg) rotateX(6deg)}100%{opacity:1;transform:rotateY(10deg) rotateX(-4deg)}}
-  @keyframes kbdOut{0%{opacity:1;transform:scale(1)}100%{opacity:0;transform:translateZ(300px) scale(1.6);filter:blur(6px)}}
+  @keyframes kbdOut{0%{opacity:1;transform:scale(1)}100%{opacity:0;transform:translateZ(300px) scale(1.6)}}
 `;
 
 type Kind = "tag" | "pct" | "dol" | null;
@@ -152,6 +156,16 @@ const FACES: [number[], number[], number[], number][] = [
 ];
 const LIGHT = (() => { const l = [-0.4, -0.7, 0.6], m = Math.hypot(...l); return l.map((v) => v / m); })();
 const GIFT_K = 0.75, TAG_H = 1.15, TAG_R = 0.45, GLYPH_K = 0.75;
+
+/** Familia para los símbolos del canvas: Arial Black y, donde no exista
+    (Android), la Archivo que carga la app. El canvas no lee variables CSS,
+    así que se resuelve el nombre real de la fuente. */
+let heavyFamily = "'Arial Black', Impact, sans-serif";
+function resolveHeavyFamily() {
+  const archivo = getComputedStyle(document.documentElement).getPropertyValue("--font-archivo").trim()
+    || getComputedStyle(document.body).getPropertyValue("--font-archivo").trim();
+  heavyFamily = archivo ? `'Arial Black', ${archivo}, Impact, sans-serif` : heavyFamily;
+}
 
 type Engine = { playAll: () => void; destroy: () => void };
 
@@ -243,7 +257,7 @@ function createEngine(
       g.beginPath(); g.arc(hx, hy, tw * 0.11, 0, Math.PI * 2); g.stroke();
       g.save(); g.translate(tw * 0.52, (top + cut + th) / 2 + th * 0.03); g.rotate(-Math.PI / 2);
       g.fillStyle = "#ffe500"; g.textAlign = "center"; g.textBaseline = "middle";
-      g.font = `italic 900 ${Math.round(tw * 0.62)}px Impact, 'Arial Black', sans-serif`;
+      g.font = `italic 900 ${Math.round(tw * 0.62)}px Impact, ${heavyFamily}`;
       g.fillText("DEALS", 0, 0, (th - top - cut) * 0.88); g.restore();
       return c;
     };
@@ -255,12 +269,14 @@ function createEngine(
     const glyph = (ch: string, face1: string, face2: string, side: string): GlyphTex => {
       const mk = (fill: "face" | "side") => {
         const c = canvas(gpx, gpx), g = c.getContext("2d")!;
-        g.font = `900 ${Math.round(gpx * 0.9)}px 'Arial Black', Impact, sans-serif`;
+        g.font = `900 ${Math.round(gpx * 0.9)}px ${heavyFamily}`;
         g.textAlign = "center"; g.textBaseline = "middle";
         if (fill === "face") {
           const gr = g.createLinearGradient(0, 0, 0, gpx); gr.addColorStop(0, face1); gr.addColorStop(1, face2);
+          // Trazo primero y relleno encima: así no se ven las líneas internas
+          // de las letras hechas de piezas superpuestas (fuentes de Android).
+          g.lineWidth = gpx * 0.04; g.strokeStyle = "rgba(255,255,255,.7)"; g.strokeText(ch, gpx / 2, gpx * 0.55);
           g.fillStyle = gr; g.fillText(ch, gpx / 2, gpx * 0.55);
-          g.lineWidth = gpx * 0.02; g.strokeStyle = "rgba(255,255,255,.7)"; g.strokeText(ch, gpx / 2, gpx * 0.55);
         } else { g.fillStyle = side; g.fillText(ch, gpx / 2, gpx * 0.55); }
         return c;
       };
@@ -276,9 +292,11 @@ function createEngine(
 
   const resize = () => {
     W = innerWidth; H = innerHeight;
-    DPR = Math.min(devicePixelRatio || 1, lowEnd ? 1.5 : 2);
+    // Resolución del canvas: a pantalla completa, x2 era el mayor costo en la
+    // tablet. 1.25 sigue nítido en movimiento y pinta ~60% menos píxeles.
+    DPR = Math.min(devicePixelRatio || 1, lowEnd ? 1 : 1.25);
     cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
-    N_STRIPS = W < 600 || lowEnd ? 10 : 16;
+    N_STRIPS = W < 600 || lowEnd ? 8 : 10;
     BOW_LAYERS = W < 600 || lowEnd ? 5 : 8;
     GLYPH_LAYERS = W < 600 || lowEnd ? 10 : 18;
     bake(); bakeGift(); bakeDeals();
@@ -536,13 +554,14 @@ function createEngine(
     const pal = ch === "$" ? ["#fff6c4", "#ffd54a", "#e09a00", "#7a4a00"] : ["#ff8a80", "#ff3b30", "#c40812", "#5e0308"];
     const mk = (kind: "face" | "side") => {
       const c = canvas(px, px), g = c.getContext("2d")!;
-      g.font = `900 ${Math.round(px * 0.88)}px 'Arial Black', Impact, sans-serif`;
+      g.font = `900 ${Math.round(px * 0.88)}px ${heavyFamily}`;
       g.textAlign = "center"; g.textBaseline = "middle";
       if (kind === "face") {
         const gr = g.createLinearGradient(0, px * 0.1, 0, px * 0.9);
         gr.addColorStop(0, pal[0]); gr.addColorStop(0.45, pal[1]); gr.addColorStop(1, pal[2]);
+        // Trazo primero y relleno encima (ver arriba).
+        g.lineWidth = px * 0.05; g.strokeStyle = "rgba(255,255,255,.85)"; g.strokeText(ch, px / 2, px * 0.54);
         g.fillStyle = gr; g.fillText(ch, px / 2, px * 0.54);
-        g.lineWidth = px * 0.025; g.strokeStyle = "rgba(255,255,255,.85)"; g.strokeText(ch, px / 2, px * 0.54);
       } else { g.fillStyle = pal[3]; g.fillText(ch, px / 2, px * 0.54); }
       return c;
     };
@@ -551,7 +570,7 @@ function createEngine(
   const spawnHeroes = () => {
     const S = layout.s1 * 1.35;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.font = `900 ${layout.s1}px 'Arial Black', Impact, sans-serif`;
+    ctx.font = `900 ${layout.s1}px ${heavyFamily}`;
     const bigW = ctx.measureText("BIG").width * 1.04;
     const total = (layout.s1 + layout.s2) * 0.92;
     const cy = H / 2 - total / 2 + layout.s1 * 0.46;
@@ -800,6 +819,7 @@ function createEngine(
     if (lWord.textContent) fitText(lWord.textContent);
   };
   addEventListener("resize", onResize);
+  resolveHeavyFamily();
   resize();
 
   Promise.all([loadImg(BILL_FRONT), loadImg(BILL_BACK)]).then(([f, b]) => {
