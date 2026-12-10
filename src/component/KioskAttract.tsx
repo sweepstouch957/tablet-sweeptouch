@@ -13,7 +13,9 @@
    3. En ese momento los focos hacen el patrón de PREMIO y explota la
       pantalla: billetes, confeti y un titular 3D (BIG DEALS / BIG
       SWEEPSTAKES / BIG SAVING). Ver `KioskBigDeals.tsx`.
-   4. Vuelve a empezar.
+   4. Cierre: "TAP & REGISTER FOR FREE!"; la mano entra, lo toca y brilla.
+      Ver `KioskCta`.
+   5. Se desvanece y la mano baja al teclado: vuelve a empezar.
 
    Al tocar: el primer toque SOLO despierta el kiosco (no aprieta la tecla que
    haya debajo), el marco se desvanece y la pantalla vuelve a su tamaño.
@@ -125,17 +127,30 @@ export interface DemoState {
   done: boolean;
   /** Vuelta de la demo (0, 1, 2…): elige el titular de la explosión. */
   cycle: number;
+  /** Cierre de la vuelta, después de la explosión: "TAP & REGISTER FOR FREE!".
+      show = entra el texto y la mano viene a tocarlo · tap = la mano lo toca y
+      brilla · fade = se desvanece todo y la mano baja al teclado. */
+  cta: CtaStage | null;
 }
 
-const IDLE_DEMO: DemoState = { typed: "", pressed: null, done: false, cycle: 0 };
+export type CtaStage = "show" | "tap" | "fade";
 
-/** Lo que se espera con "¡Ya participas!" antes de volver a marcar: las tres
-    escenas de la explosión (DEALS, SWEEPSTAKES, SAVING) y un respiro. */
-const DONE_HOLD_MS = BIG_DEALS_TOTAL_MS + 400;
+/** Ritmo del cierre, en ms (la mano lo usa para tocar el texto a tiempo). */
+export const CTA_TIMING = {
+  /** Desde que aparece el texto hasta que la mano lo toca. */
+  tap: 1500,
+  /** Lo que dura el brillo después del toque. */
+  glow: 1300,
+  /** Desvanecimiento antes de volver a marcar. */
+  fade: 700,
+} as const;
+
+const IDLE_DEMO: DemoState = { typed: "", pressed: null, done: false, cycle: 0, cta: null };
 
 /**
  * La demo del teclado: marca el número tecla por tecla, aprieta SEND, muestra
- * la confirmación (y ahí explota la pantalla) y vuelve a empezar.
+ * la confirmación (y ahí explota la pantalla: DEALS, SWEEPSTAKES, SAVING),
+ * cierra con "TAP & REGISTER FOR FREE!" y vuelve a empezar.
  * Corre solo mientras `active`.
  */
 export function useKeypadDemo(active: boolean): DemoState {
@@ -156,14 +171,23 @@ export function useKeypadDemo(active: boolean): DemoState {
       let t = DEMO_TIMING.start; // respiro inicial con el visor vacío
       at(0, () => setState({ ...IDLE_DEMO, cycle: n }));
       DEMO_NUMBER.split("").forEach((d, i) => {
-        at(t, () => setState({ typed: DEMO_NUMBER.slice(0, i + 1), pressed: d, done: false, cycle: n }));
+        at(t, () => setState({ typed: DEMO_NUMBER.slice(0, i + 1), pressed: d, done: false, cycle: n, cta: null }));
         at(t + PRESS, () => setState((s) => ({ ...s, pressed: null })));
         t += KEY;
       });
       t += DEMO_TIMING.beforeSend;
       at(t, () => setState((s) => ({ ...s, pressed: "send" })));
-      at(t + 550, () => setState({ typed: DEMO_NUMBER, pressed: null, done: true, cycle: n }));
-      t += 550 + DONE_HOLD_MS;
+      t += 550;
+      at(t, () => setState({ typed: DEMO_NUMBER, pressed: null, done: true, cycle: n, cta: null }));
+      // Las tres escenas de la explosión y, al terminar, el cierre.
+      t += BIG_DEALS_TOTAL_MS;
+      const stage = (cta: CtaStage) => () => setState((s) => ({ ...s, cta }));
+      at(t, stage("show"));
+      t += CTA_TIMING.tap;
+      at(t, stage("tap"));
+      t += CTA_TIMING.glow;
+      at(t, stage("fade"));
+      t += CTA_TIMING.fade;
       at(t, () => cycle(n + 1));
     };
     cycle(0);
@@ -197,7 +221,6 @@ export const ATTRACT_CSS = `
     transform:translateX(-120%) skewX(-18deg)}
   .kiosk-attract-on .kiosk-a-shine{opacity:1}
   .kiosk-attract-on .kiosk-a-shine::before{animation:kioskShine 4.2s ease-in-out infinite}
-  .kiosk-attract-on .kiosk-a-shine.slow::before{animation-duration:5.6s;animation-delay:1.4s}
   @keyframes kioskShine{0%{transform:translateX(-120%) skewX(-18deg)}55%,100%{transform:translateX(320%) skewX(-18deg)}}
 
   /* El regalo del titular se sacude cada tanto. */
@@ -419,19 +442,21 @@ export function JackpotMarquee({
   useEffect(() => {
     if (!mounted) return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const last: string[] = [];
+    // Último valor pintado de cada foco (brillo en centésimas, tono, saturación):
+    // se comparan números, sin armar un texto por foco en cada cuadro.
+    const lastA = new Int16Array(bulbs.length).fill(-1);
+    const lastH = new Int16Array(bulbs.length).fill(-1);
+    const lastS = new Int16Array(bulbs.length).fill(-1);
     let raf = 0;
     let prev = performance.now();
 
     const paint = (b: Bulb, a: number, hs: Hs) => {
       const el = refs.current[b.idx];
       if (!el) return;
-      const key = `${a.toFixed(2)}|${Math.round(hs[0])}|${hs[1]}`;
-      if (last[b.idx] === key) return;
-      last[b.idx] = key;
-      el.style.setProperty("--a", a.toFixed(2));
-      el.style.setProperty("--h", String(Math.round(hs[0])));
-      el.style.setProperty("--s", `${hs[1]}%`);
+      const ai = Math.round(a * 100), h = Math.round(hs[0]), s = hs[1], i = b.idx;
+      if (ai !== lastA[i]) { lastA[i] = ai; el.style.setProperty("--a", String(ai / 100)); }
+      if (h !== lastH[i]) { lastH[i] = h; el.style.setProperty("--h", String(h)); }
+      if (s !== lastS[i]) { lastS[i] = s; el.style.setProperty("--s", `${s}%`); }
     };
 
     if (reduce) {
@@ -493,6 +518,111 @@ export function JackpotMarquee({
           <i ref={(el) => { refs.current[b.idx] = el; }} />
         </span>
       ))}
+    </div>
+  );
+}
+
+/* ══ Cierre: "TAP & REGISTER FOR FREE!" ══════════════════════════════════════
+   Sale cuando termina la explosión, sobre el mismo velo oscuro. La mano entra
+   y toca la píldora rosa: la píldora rebota, todo brilla (halo, rayos, ondas)
+   y estalla confeti desde el punto del toque (lo dibuja KioskBigDeals, que
+   escucha el evento `kiosk-cta-burst`). Después se desvanece todo, se apaga
+   el velo y la mano baja al teclado para la siguiente vuelta.
+   Fixed sobre la ventana, debajo de la mano (2050) y de la explosión (2100). */
+
+/** Elemento que toca la mano (KioskTapHand lo busca por este atributo). */
+export const CTA_TARGET = "[data-cta-target]";
+
+const CTA_CSS = `
+  .kcta{position:fixed;inset:0;z-index:2040;pointer-events:none;display:flex;align-items:center;justify-content:center;
+    perspective:900px;transition:opacity ${CTA_TIMING.fade - 100}ms ease}
+  .kcta[data-stage="fade"]{opacity:0}
+  .kcta-zoom{transition:transform ${CTA_TIMING.fade}ms ease-in}
+  .kcta[data-stage="fade"] .kcta-zoom{transform:scale(1.12)}
+  .kcta-wrap{position:relative;text-align:center;transform-style:preserve-3d;will-change:transform,opacity;
+    animation:kctaIn .75s cubic-bezier(.2,1.5,.4,1) both,kctaFloat 2.2s ease-in-out .75s infinite alternate}
+  .kcta-line{position:relative;display:block;font-family:"Arial Black",var(--font-archivo),"Impact",sans-serif;font-weight:900;
+    font-size:min(7.2vw,12vmin);line-height:.95;letter-spacing:.02em;color:#ffd54a;white-space:nowrap;
+    text-shadow:2px 0 0 #fff6cf,-2px 0 0 #fff6cf,0 -2px 0 #fff6cf,1.4px 1.4px 0 #fff6cf,-1.4px 1.4px 0 #fff6cf,1.4px -1.4px 0 #fff6cf,-1.4px -1.4px 0 #fff6cf,
+      0 1px 0 #e9b322,0 2px 0 #dca516,0 3px 0 #cf970c,0 4px 0 #c28a05,0 5px 0 #b57e02,0 6px 0 #a87200,0 7px 0 #9a6700,0 8px 0 #8c5c00,
+      0 14px 18px rgba(0,0,0,.55),0 0 40px rgba(255,200,60,.35)}
+  .kcta-pill{position:relative;display:inline-block;margin-top:.32em;padding:.16em .75em .2em;border-radius:999px;
+    font-family:"Arial Black",var(--font-archivo),"Impact",sans-serif;font-weight:900;font-size:min(6vw,10vmin);line-height:1;
+    letter-spacing:.03em;color:#fff;white-space:nowrap;text-shadow:0 3px 0 #8a0049,0 6px 12px rgba(0,0,0,.35);
+    background:linear-gradient(180deg,#ff5cb8 0%,${PINK} 52%,#b0005f 100%);
+    box-shadow:0 7px 0 #7a0042,0 16px 28px rgba(0,0,0,.5),inset 0 3px 0 rgba(255,255,255,.45),0 0 0 4px #ffd54a,0 0 0 7px #8c5c00;
+    animation:kctaBeat 1s ease-in-out .75s infinite}
+  /* Brillo de la píldora: una capa blanca encima que solo cambia de opacidad. */
+  .kcta-pill::after{content:"";position:absolute;inset:-8px;border-radius:inherit;opacity:0;will-change:opacity;
+    box-shadow:0 0 26px 10px #fff,0 0 80px 34px rgba(255,92,184,.9);background:rgba(255,255,255,.35)}
+  /* Halo, rayos y ondas: ocultos hasta el toque. */
+  .kcta-halo{position:absolute;left:-30%;right:-30%;top:-45%;bottom:-45%;opacity:0;pointer-events:none;will-change:transform,opacity;
+    background:radial-gradient(closest-side,rgba(255,236,150,.75),rgba(255,180,60,.35) 45%,transparent 75%)}
+  .kcta-rays{position:absolute;left:50%;top:50%;width:min(120vw,200vmin);aspect-ratio:1;translate:-50% -50%;opacity:0;pointer-events:none;will-change:transform,opacity;
+    background:repeating-conic-gradient(from 0deg,rgba(255,220,120,.32) 0deg 7deg,transparent 7deg 20deg);
+    -webkit-mask:radial-gradient(closest-side,#000 10%,transparent 70%);mask:radial-gradient(closest-side,#000 10%,transparent 70%)}
+  .kcta-ring{position:absolute;left:50%;top:50%;width:100%;aspect-ratio:1;translate:-50% -50%;border-radius:50%;opacity:0;pointer-events:none;
+    border:6px solid #fff;box-shadow:0 0 24px 6px rgba(255,92,184,.9),inset 0 0 24px 6px rgba(255,92,184,.7)}
+
+  .kcta[data-stage="tap"] .kcta-pill,.kcta[data-stage="fade"] .kcta-pill{animation:kctaHit .55s cubic-bezier(.3,1.6,.4,1) both}
+  .kcta[data-stage="tap"] .kcta-pill::after,.kcta[data-stage="fade"] .kcta-pill::after{animation:kctaFlash ${CTA_TIMING.glow}ms ease-out both}
+  .kcta[data-stage="tap"] .kcta-halo,.kcta[data-stage="fade"] .kcta-halo{animation:kctaHalo ${CTA_TIMING.glow}ms ease-out both}
+  .kcta[data-stage="tap"] .kcta-rays,.kcta[data-stage="fade"] .kcta-rays{animation:kctaRaysIn .5s ease-out both,kctaSpin 9s linear infinite}
+  .kcta[data-stage="tap"] .kcta-ring,.kcta[data-stage="fade"] .kcta-ring{animation:kctaRing .9s cubic-bezier(.1,.7,.3,1) both}
+  .kcta[data-stage="tap"] .kcta-ring.r2,.kcta[data-stage="fade"] .kcta-ring.r2{animation-delay:.18s}
+  .kcta[data-stage="tap"] .kcta-line,.kcta[data-stage="fade"] .kcta-line{animation:kctaLine .6s ease-out both}
+
+  @keyframes kctaIn{0%{opacity:0;transform:translateZ(-600px) rotateX(70deg) scale(.3)}60%{opacity:1}100%{opacity:1;transform:none}}
+  @keyframes kctaFloat{0%{transform:rotateY(-8deg) rotateX(5deg)}100%{transform:rotateY(8deg) rotateX(-3deg)}}
+  @keyframes kctaBeat{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+  @keyframes kctaHit{0%{transform:scale(1)}18%{transform:scale(.88)}55%{transform:scale(1.2)}100%{transform:scale(1.08)}}
+  @keyframes kctaFlash{0%{opacity:0}12%{opacity:1}30%{opacity:.45}45%{opacity:.95}70%{opacity:.55}100%{opacity:.75}}
+  @keyframes kctaHalo{0%{opacity:0;transform:scale(.6)}25%{opacity:1;transform:scale(1.1)}100%{opacity:.8;transform:scale(1)}}
+  @keyframes kctaRaysIn{from{opacity:0}to{opacity:1}}
+  @keyframes kctaSpin{to{rotate:360deg}}
+  @keyframes kctaRing{0%{opacity:1;transform:scale(.4)}100%{opacity:0;transform:scale(2.6)}}
+  @keyframes kctaLine{0%{transform:scale(1)}30%{transform:scale(1.07)}100%{transform:scale(1)}}
+
+  @media (prefers-reduced-motion: reduce){
+    .kcta-wrap,.kcta-pill,.kcta-rays,.kcta-ring,.kcta-line{animation:none !important}
+  }
+`;
+
+export function KioskCta({ stage }: { stage: CtaStage | null }) {
+  const pill = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    const dim = document.querySelector(".kiosk-m-dim");
+    if (stage === "show") dim?.classList.add("on");
+    if (stage === "fade") {
+      // Se apaga el velo y lo que quedó del confeti cae rápido.
+      dim?.classList.remove("on");
+      window.dispatchEvent(new Event("kiosk-cta-clear"));
+    }
+    if (stage === "tap" && pill.current) {
+      const r = pill.current.getBoundingClientRect();
+      window.dispatchEvent(
+        new CustomEvent("kiosk-cta-burst", { detail: { x: r.left + r.width / 2, y: r.top + r.height / 2 } }),
+      );
+    }
+  }, [stage]);
+
+  if (!stage) return null;
+  return (
+    <div className="kcta" data-stage={stage} aria-hidden>
+      <style>{CTA_CSS}</style>
+      <div className="kcta-zoom">
+        <div className="kcta-wrap">
+          <span className="kcta-rays" />
+          <span className="kcta-halo" />
+          <span className="kcta-line">TAP &amp; REGISTER</span>
+          <span ref={pill} className="kcta-pill" data-cta-target>
+            <span className="kcta-ring" />
+            <span className="kcta-ring r2" />
+            FOR FREE!
+          </span>
+        </div>
+      </div>
     </div>
   );
 }

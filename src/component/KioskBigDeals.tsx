@@ -102,6 +102,17 @@ type Hero = { ch: "$" | "%"; side: number; x: number; y: number; S: number; t: n
 type C2 = HTMLCanvasElement;
 type GlyphTex = { face: C2; side: C2; dark: C2 };
 
+/** Como `arr = arr.filter(keep)` pero en el mismo arreglo: no deja basura por
+    cuadro (menos pausas del recolector de memoria en la tablet). */
+const compact = <T,>(arr: T[], keep: (x: T) => boolean) => {
+  let j = 0;
+  for (let i = 0; i < arr.length; i++) if (keep(arr[i])) arr[j++] = arr[i];
+  arr.length = j;
+};
+
+/** Color de cada chispa según su brillo (0..60): calculados una sola vez. */
+const SPARK_COL = Array.from({ length: 61 }, (_, i) => `rgb(255,${190 + i},90)`);
+
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const sgn = () => (Math.random() < 0.5 ? -1 : 1);
 const shadeColor = (hex: string) => {
@@ -307,10 +318,11 @@ function createEngine(
   let box: Box | null = null;
   let heroes: Hero[] = [];
 
-  const explode = (ox: number, oy: number, regalo: boolean, deals: boolean) => {
+  /** `noBills`: solo destello, chispas y confeti (el toque del cierre). */
+  const explode = (ox: number, oy: number, regalo: boolean, deals: boolean, noBills = false) => {
     const k = CONFIG.fuerza * (W < 600 ? 0.75 : 1);
     const less = (reduceMotion ? 0.4 : 1) * (lowEnd ? 0.7 : 1);
-    let nB = Math.round(CONFIG.billetes * (W < 600 ? 0.7 : 1) * less);
+    let nB = noBills ? 0 : Math.round(CONFIG.billetes * (W < 600 ? 0.7 : 1) * less);
     flashes.push({ x: ox, y: oy, t: 0 });
     rings.push({ x: ox, y: oy, t: 0, max: Math.max(W, H) * 0.35 });
     rings.push({ x: ox, y: oy, t: -0.08, max: Math.max(W, H) * 0.22 });
@@ -453,7 +465,7 @@ function createEngine(
       ctx.drawImage(top === 1 ? T.top : top === 2 ? T.bottom : T.side, 0, 0, 2 * a + 0.5, 2 * a + 0.5);
       const lit = N[0] * LIGHT[0] + N[1] * LIGHT[1] + N[2] * LIGHT[2];
       const sh = (1 - Math.max(0, lit)) * 0.5;
-      if (sh > 0.02) { ctx.fillStyle = `rgba(0,0,0,${sh.toFixed(3)})`; ctx.fillRect(0, 0, 2 * a + 0.5, 2 * a + 0.5); }
+      if (sh > 0.02) { ctx.fillStyle = "#000"; ctx.globalAlpha = sh; ctx.fillRect(0, 0, 2 * a + 0.5, 2 * a + 0.5); ctx.globalAlpha = 1; }
     }
     if (topUp) drawBow(b, a, rib, edge);
   };
@@ -474,7 +486,7 @@ function createEngine(
     if (!b.curved) {
       ctx.setTransform(A, B, C, D, E, F);
       ctx.drawImage(img, -w / 2, -h / 2, w, h);
-      if (shadeBase > 0.02) { ctx.fillStyle = `rgba(0,0,0,${shadeBase.toFixed(3)})`; ctx.fillRect(-w / 2, -h / 2, w, h); }
+      if (shadeBase > 0.02) { ctx.fillStyle = "#000"; ctx.globalAlpha = shadeBase; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.globalAlpha = 1; }
       return;
     }
     const bend = h * b.bendK * (0.4 + 0.6 * Math.abs(Math.sin(t * b.bendF + b.p)));
@@ -488,10 +500,11 @@ function createEngine(
       ctx.drawImage(img, i * srcW, 0, srcW, img.height, 0, 0, sw + 0.6, h);
       const shade = k * 0.7 + shadeBase;
       if (Math.abs(shade) > 0.02) {
-        ctx.fillStyle = shade > 0
-          ? `rgba(0,0,0,${Math.min(shade, 0.6).toFixed(3)})`
-          : `rgba(255,255,255,${Math.min(-shade * 0.6, 0.3).toFixed(3)})`;
+        // Mismo sombreado que un rgba() por tira, sin armar un texto de color cada vez.
+        ctx.fillStyle = shade > 0 ? "#000" : "#fff";
+        ctx.globalAlpha = shade > 0 ? Math.min(shade, 0.6) : Math.min(-shade * 0.6, 0.3);
         ctx.fillRect(0, 0, sw + 0.6, h);
+        ctx.globalAlpha = 1;
       }
       y0 = y1;
     }
@@ -545,9 +558,29 @@ function createEngine(
     }
   };
 
+  /* ── Resplandores pintados una sola vez ──
+     El degradado radial se dibuja a opacidad 1 en una imagen y después se
+     estampa con globalAlpha: da el mismo resultado que crear el degradado con
+     esa opacidad en cada cuadro, sin el costo de armarlo cada vez. */
+  const glowSprite = (stops: [number, string][]) => {
+    const R = 256, c = canvas(R * 2, R * 2), g = c.getContext("2d")!;
+    const gr = g.createRadialGradient(R, R, 0, R, R, R);
+    for (const [o, col] of stops) gr.addColorStop(o, col);
+    g.fillStyle = gr; g.fillRect(0, 0, R * 2, R * 2);
+    return c;
+  };
+  const FLASH_SPRITE = glowSprite([[0, "rgba(255,250,220,1)"], [0.4, "rgba(255,200,80,.6)"], [1, "rgba(255,160,40,0)"]]);
+  const HERO_GLOW: Record<string, C2> = {
+    $: glowSprite([[0, "rgba(255,210,80,1)"], [1, "rgba(0,0,0,0)"]]),
+    "%": glowSprite([[0, "rgba(255,70,50,1)"], [1, "rgba(0,0,0,0)"]]),
+  };
+
   /* ── $ y % gigantes a los lados de "BIG" (escena DEALS) ── */
   let layout = { s1: 100, s2: 140 };
-  const heroCache: Record<string, { face: C2; side: C2; shine: C2 }> = {};
+  /* `dirty`: la capa `shine` hay que volver a pintarla (al crearla y en el
+     cuadro en que termina el barrido, para borrarlo). Fuera del barrido no se
+     toca: así no se sube una textura nueva a la GPU en cada cuadro. */
+  const heroCache: Record<string, { face: C2; side: C2; shine: C2; dirty: boolean }> = {};
   const heroTex = (ch: string, px: number) => {
     const key = ch + px;
     if (heroCache[key]) return heroCache[key];
@@ -565,7 +598,7 @@ function createEngine(
       } else { g.fillStyle = pal[3]; g.fillText(ch, px / 2, px * 0.54); }
       return c;
     };
-    return (heroCache[key] = { face: mk("face"), side: mk("side"), shine: canvas(px, px) });
+    return (heroCache[key] = { face: mk("face"), side: mk("side"), shine: canvas(px, px), dirty: true });
   };
   const spawnHeroes = () => {
     const S = layout.s1 * 1.35;
@@ -612,22 +645,25 @@ function createEngine(
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = "lighter";
     const pulse = 0.35 + 0.15 * Math.sin((now / 1000) * 4 + h.side), R = S * 0.95 * DPR;
-    const gr = ctx.createRadialGradient(x * DPR, y * DPR, 0, x * DPR, y * DPR, R);
-    gr.addColorStop(0, h.ch === "$" ? `rgba(255,210,80,${pulse})` : `rgba(255,70,50,${pulse})`);
-    gr.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = gr; ctx.fillRect(x * DPR - R, y * DPR - R, R * 2, R * 2);
+    ctx.globalAlpha = alpha * pulse;
+    ctx.drawImage(HERO_GLOW[h.ch], x * DPR - R, y * DPR - R, R * 2, R * 2);
+    ctx.globalAlpha = alpha;
     ctx.globalCompositeOperation = "source-over";
     // Destello que barre la cara cada 2.2 s.
-    const sg = T.shine.getContext("2d")!, cyc = ((now / 1000 + (h.side > 0 ? 1.1 : 0)) % 2.2) / 2.2;
-    sg.globalCompositeOperation = "copy"; sg.drawImage(T.face, 0, 0);
-    if (cyc < 0.35) {
-      const bx = (cyc / 0.35) * px * 1.8 - px * 0.4;
-      sg.globalCompositeOperation = "source-atop";
-      const lg = sg.createLinearGradient(bx - px * 0.25, 0, bx + px * 0.25, px * 0.4);
-      lg.addColorStop(0, "rgba(255,255,255,0)"); lg.addColorStop(0.5, "rgba(255,255,255,.85)"); lg.addColorStop(1, "rgba(255,255,255,0)");
-      sg.fillStyle = lg; sg.fillRect(0, 0, px, px);
+    const cyc = ((now / 1000 + (h.side > 0 ? 1.1 : 0)) % 2.2) / 2.2, sweeping = cyc < 0.35;
+    if (sweeping || T.dirty) {
+      const sg = T.shine.getContext("2d")!;
+      sg.globalCompositeOperation = "copy"; sg.drawImage(T.face, 0, 0);
+      if (sweeping) {
+        const bx = (cyc / 0.35) * px * 1.8 - px * 0.4;
+        sg.globalCompositeOperation = "source-atop";
+        const lg = sg.createLinearGradient(bx - px * 0.25, 0, bx + px * 0.25, px * 0.4);
+        lg.addColorStop(0, "rgba(255,255,255,0)"); lg.addColorStop(0.5, "rgba(255,255,255,.85)"); lg.addColorStop(1, "rgba(255,255,255,0)");
+        sg.fillStyle = lg; sg.fillRect(0, 0, px, px);
+      }
+      sg.globalCompositeOperation = "source-over";
+      T.dirty = sweeping;
     }
-    sg.globalCompositeOperation = "source-over";
     // Volumen: capas de atrás hacia adelante.
     const n = Math.min(28, Math.max(6, Math.ceil((depth * Math.hypot(N[0], N[1])) / 1.2) + 3)), front = N[2] > 0;
     for (let j = 0; j < n; j++) {
@@ -655,7 +691,7 @@ function createEngine(
 
     if (box) drawBox(dt);
     for (const h of heroes) drawHero(h, dt, now);
-    heroes = heroes.filter((h) => h.out < 0.45);
+    compact(heroes, (h) => h.out < 0.45);
 
     // Destello
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -663,14 +699,11 @@ function createEngine(
     for (const f of flashes) {
       f.t += dt;
       const a = Math.max(0, 1 - f.t / 0.3), r = (90 + f.t * 600) * DPR;
-      const g = ctx.createRadialGradient(f.x * DPR, f.y * DPR, 0, f.x * DPR, f.y * DPR, r);
-      g.addColorStop(0, `rgba(255,250,220,${a})`);
-      g.addColorStop(0.4, `rgba(255,200,80,${a * 0.6})`);
-      g.addColorStop(1, "rgba(255,160,40,0)");
-      ctx.fillStyle = g;
-      ctx.fillRect(f.x * DPR - r, f.y * DPR - r, r * 2, r * 2);
+      ctx.globalAlpha = a;
+      ctx.drawImage(FLASH_SPRITE, f.x * DPR - r, f.y * DPR - r, r * 2, r * 2);
     }
-    flashes = flashes.filter((f) => f.t < 0.3);
+    ctx.globalAlpha = 1;
+    compact(flashes, (f) => f.t < 0.3);
 
     // Onda expansiva
     for (const r of rings) {
@@ -681,7 +714,7 @@ function createEngine(
       ctx.strokeStyle = `rgba(255,230,160,${(1 - p) * 0.8})`;
       ctx.lineWidth = (1 - p) * 10 * DPR; ctx.stroke();
     }
-    rings = rings.filter((r) => r.t < 0.55);
+    compact(rings, (r) => r.t < 0.55);
 
     // Chispas
     ctx.lineCap = "round";
@@ -691,12 +724,14 @@ function createEngine(
       s.vx *= dr; s.vy = s.vy * dr + 600 * dt;
       s.x += s.vx * dt; s.y += s.vy * dt;
       const a = Math.max(0, 1 - s.t / s.life);
-      ctx.strokeStyle = `rgba(255,${(190 + 60 * a) | 0},90,${a})`;
+      ctx.strokeStyle = SPARK_COL[(60 * a) | 0];
+      ctx.globalAlpha = a;
       ctx.lineWidth = s.w * DPR;
       ctx.beginPath(); ctx.moveTo(s.x * DPR, s.y * DPR);
       ctx.lineTo((s.x - s.vx * 0.035) * DPR, (s.y - s.vy * 0.035) * DPR); ctx.stroke();
     }
-    sparks = sparks.filter((s) => s.t < s.life);
+    ctx.globalAlpha = 1;
+    compact(sparks, (s) => s.t < s.life);
     ctx.globalCompositeOperation = "source-over";
 
     // Confeti
@@ -714,7 +749,7 @@ function createEngine(
       ctx.fillStyle = fy < 0 ? c.dark : c.col;
       ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
     }
-    confs = confs.filter((c) => c.y < H + 20);
+    compact(confs, (c) => c.y < H + 20);
 
     // Billetes, regalitos, etiquetas y símbolos: salen disparados, el aire los
     // frena y caen aleteando.
@@ -731,9 +766,10 @@ function createEngine(
       b.wx = b.tx + (b.wx - b.tx) * sp; b.wy = b.ty + (b.wy - b.ty) * sp; b.wz = b.tz + (b.wz - b.tz) * sp;
       b.rx += b.wx * dt; b.ry += b.wy * dt; b.rz += b.wz * dt;
       b.wave += b.waveS * dt;
-      drawPiece(b, t);
+      // Fuera de la pantalla (p. ej. arriba, recién disparada) no se dibuja.
+      if (b.y > -billSize && b.x > -billSize && b.x < W + billSize) drawPiece(b, t);
     }
-    bills = bills.filter((b) => b.y < H + billSize);
+    compact(bills, (b) => b.y < H + billSize);
 
     if (!destroyed && (box || heroes.length || bills.length || confs.length || sparks.length || rings.length || flashes.length)) {
       raf = requestAnimationFrame(tick);
@@ -807,12 +843,27 @@ function createEngine(
     if (destroyed) return;
     if (!ready) { pending = true; return; } // las texturas todavía cargan
     clearTimers();
-    // El velo oscuro acompaña a las escenas: entra con la primera y se va
-    // cuando sale el último titular.
+    // El velo oscuro entra con la primera escena. No se apaga acá: sigue
+    // durante el cierre "TAP & REGISTER" y lo apaga KioskCta al desvanecerse.
     dimTarget()?.classList.add("on");
     CONFIG.textos.forEach((_, i) => later(i * CONFIG.intervalo, () => show(i)));
-    later(BIG_DEALS_TOTAL_MS - 500, () => dimTarget()?.classList.remove("on"));
   };
+
+  /* Cierre (KioskCta): la mano toca "FOR FREE!" → estalla confeti (sin
+     billetes) desde ese punto; al desvanecerse, lo que quedó cae rápido. */
+  const onBurst = (ev: Event) => {
+    if (destroyed || !ready) return;
+    const d = (ev as CustomEvent<{ x: number; y: number }>).detail;
+    explode(d.x, d.y, false, false, true);
+    shake();
+    start();
+  };
+  const onClear = () => {
+    bills.forEach((p) => { p.flush = true; });
+    confs.forEach((c) => { c.flush = true; });
+  };
+  addEventListener("kiosk-cta-burst", onBurst);
+  addEventListener("kiosk-cta-clear", onClear);
 
   const onResize = () => {
     resize();
@@ -843,6 +894,8 @@ function createEngine(
       dimTarget()?.classList.remove("on");
       cancelAnimationFrame(raf);
       removeEventListener("resize", onResize);
+      removeEventListener("kiosk-cta-burst", onBurst);
+      removeEventListener("kiosk-cta-clear", onClear);
     },
   };
 }

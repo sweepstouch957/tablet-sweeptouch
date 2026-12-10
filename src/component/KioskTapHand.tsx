@@ -13,11 +13,14 @@
    · Las posiciones salen del DOM (data-key en cada tecla): siguen a la
      pantalla aunque esté achicada dentro del marco o escalada a la tablet.
    · Al apretar SEND la mano se va hacia abajo y explota BIG DEALS.
+   · Al terminar la explosión vuelve a entrar desde afuera y toca "FOR FREE!"
+     (cierre, ver KioskCta). Cuando el cierre se desvanece NO se va: baja
+     directo al primer dígito y la vuelta siguiente arranca desde ahí.
 
    Todo se mueve con `transform` (sin repintar), un cuadro por rAF. */
 
 import React, { useEffect, useRef } from "react";
-import { DEMO_NUMBER, DEMO_TIMING, type DemoState } from "./KioskAttract";
+import { CTA_TARGET, CTA_TIMING, DEMO_NUMBER, DEMO_TIMING, type DemoState } from "./KioskAttract";
 
 const HAND_SRC = "/kiosk2026/hand-tap.webp";
 
@@ -36,6 +39,10 @@ type Track = {
   isStart: boolean;
   /** Momento en que se apretó SEND (la mano se va), o -1. */
   doneAt: number;
+  /** Momento en que apareció el cierre (la mano entra a tocarlo), o -1. */
+  ctaAt: number;
+  /** La vuelta arranca con la mano sobre el cierre (no desde afuera). */
+  fromCta: boolean;
 };
 
 type Pose = { x: number; y: number; s: number; r: number };
@@ -50,36 +57,53 @@ const mix = (a: Pose, b: Pose, k: number): Pose => ({
   x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, s: a.s + (b.s - a.s) * k, r: a.r + (b.r - a.r) * k,
 });
 
+type Pt = { x: number; y: number; w: number };
+
 /** Centro de una tecla (un poco abajo del medio, donde apoya el dedo). */
-function keyPoint(k: string): { x: number; y: number; w: number } | null {
+function keyPoint(k: string): Pt | null {
   const el = document.querySelector(`.kiosk-a-content [data-key="${k}"]`);
   if (!el) return null;
   const r = el.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height * 0.52, w: r.width };
 }
 
+/** Punto donde toca el cierre: el centro de la píldora "FOR FREE!". */
+function ctaPoint(): Pt | null {
+  const el = document.querySelector(CTA_TARGET);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width * 0.5, y: r.top + r.height * 0.55, w: r.width };
+}
+
 export default function KioskTapHand({ demo, visible }: { demo: DemoState; visible: boolean }) {
   const img = useRef<HTMLImageElement>(null);
   const track = useRef<Track>({
     cycleAt: 0, pressAt: 0, interval: DEMO_TIMING.start,
-    fromKey: DEMO_NUMBER[0], toKey: DEMO_NUMBER[0], isStart: true, doneAt: -1,
+    fromKey: DEMO_NUMBER[0], toKey: DEMO_NUMBER[0], isStart: true, doneAt: -1, ctaAt: -1, fromCta: false,
   });
 
   /* Eventos de la demo → agenda de la mano: arranca la vuelta, se marca un
-     dígito, se aprieta SEND. */
+     dígito, se aprieta SEND, aparece el cierre. */
   const len = demo.typed.length;
   const sending = demo.pressed === "send";
+  const ctaShown = demo.cta != null;
   useEffect(() => {
     const T = track.current;
     const t = performance.now();
+    if (ctaShown) {
+      if (T.ctaAt < 0) Object.assign(T, { ctaAt: t, doneAt: -1, isStart: false });
+      return;
+    }
     if (sending) {
-      Object.assign(T, { pressAt: t, fromKey: "send", toKey: "send", isStart: false, doneAt: t });
+      Object.assign(T, { pressAt: t, fromKey: "send", toKey: "send", isStart: false, doneAt: t, ctaAt: -1 });
       return;
     }
     if (len === 0) {
+      // Si venimos del cierre, la mano está sobre el texto: baja desde ahí.
+      const fromCta = T.ctaAt >= 0;
       Object.assign(T, {
         cycleAt: t, pressAt: t, interval: DEMO_TIMING.start,
-        fromKey: DEMO_NUMBER[0], toKey: DEMO_NUMBER[0], isStart: true, doneAt: -1,
+        fromKey: DEMO_NUMBER[0], toKey: DEMO_NUMBER[0], isStart: true, doneAt: -1, ctaAt: -1, fromCta,
       });
       return;
     }
@@ -92,7 +116,7 @@ export default function KioskTapHand({ demo, visible }: { demo: DemoState; visib
       interval: last ? DEMO_TIMING.key + DEMO_TIMING.beforeSend : DEMO_TIMING.key,
       isStart: false,
     });
-  }, [demo.cycle, len, sending, demo.done]);
+  }, [demo.cycle, len, sending, demo.done, ctaShown]);
 
   useEffect(() => {
     if (!visible) return;
@@ -101,6 +125,8 @@ export default function KioskTapHand({ demo, visible }: { demo: DemoState; visib
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let raf = 0;
     let pressed = false;
+    // Último punto del cierre: cuando el texto ya se fue, la mano baja desde ahí.
+    let lastCta: Pt | null = null;
 
     const frame = () => {
       raf = requestAnimationFrame(frame);
@@ -108,7 +134,8 @@ export default function KioskTapHand({ demo, visible }: { demo: DemoState; visib
       const a = keyPoint(T.fromKey), b = keyPoint(T.toKey);
       if (!a || !b) { el.style.opacity = "0"; return; }
 
-      // Escala: la imagen está dibujada para teclas de 289.6px de ancho.
+      // Escala: la imagen está dibujada para teclas de 289.6px de ancho
+      // (siempre la de una tecla, también cuando toca el cierre).
       const sc = a.w / HAND.keyPx;
       const lx = a.w * 0.05, ly = a.w * 0.13; // cuánto se levanta (abajo-derecha, como en el original)
       const at = (p: { x: number; y: number }, s = 1, r = 0): Pose => ({ x: p.x, y: p.y, s, r });
@@ -119,8 +146,30 @@ export default function KioskTapHand({ demo, visible }: { demo: DemoState; visib
       let pose: Pose;
       let down = false;
 
+      const c = T.ctaAt >= 0 || (T.fromCta && T.isStart) ? ctaPoint() : null;
+      if (c) lastCta = c;
+
       if (reduce) {
         pose = at(b);
+      } else if (T.ctaAt >= 0) {
+        // Cierre: entra desde abajo a la derecha (como al principio), baja y
+        // toca "FOR FREE!" justo cuando el texto brilla; después se queda
+        // apenas levantada encima.
+        const p = c ?? lastCta;
+        if (!p) { el.style.opacity = "0"; return; }
+        const d = performance.now() - T.ctaAt;
+        const I = CTA_TIMING.tap, descend = 150;
+        const from: Pose = { x: p.x + 120 * sc * 4, y: window.innerHeight + 160, s: 1.12, r: -14 };
+        if (d < I - descend) pose = mix(from, lifted(p), easeOutBack(seg(d, 250, I - descend)));
+        else if (d < I) pose = mix(lifted(p), at(p), easeIn(seg(d, I - descend, I)));
+        else if (d < I + 90) { pose = at(p); down = true; }
+        else pose = mix(at(p), lifted(p, 0.8), easeOut(seg(d, I + 90, I + 260)));
+      } else if (T.isStart && T.fromCta && lastCta) {
+        // Vuelta siguiente: la mano no sale de la pantalla, baja desde el
+        // cierre (ya desvanecido) hasta el primer dígito.
+        const descend = Math.min(150, I * 0.2);
+        if (e < I - descend) pose = mix(lifted(lastCta, 0.8), lifted(b), easeInOut(seg(e, 0, I - descend)));
+        else pose = mix(lifted(b), at(b), easeIn(seg(e, I - descend, I)));
       } else if (T.doneAt >= 0) {
         // Apretó SEND: se queda un instante y se va hacia abajo.
         const d = performance.now() - T.doneAt;

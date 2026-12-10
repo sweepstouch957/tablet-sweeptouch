@@ -37,6 +37,7 @@ import {
   ATTRACT_CSS,
   PadLights,
   JackpotMarquee,
+  KioskCta,
   MARQUEE_BAND,
   attractIdleFromParams,
   useAttractMode,
@@ -965,6 +966,7 @@ export default function KioskLayout2026({ store }: Props) {
   const bigDeals =
     attract !== "off" ? (
       <>
+        <KioskCta stage={attract === "on" ? demo.cta : null} />
         <KioskTapHand demo={demo} visible={attract === "on"} />
         <KioskBigDeals fire={attract === "on" && demo.done ? demo.cycle : null} visible={attract === "on"} />
       </>
@@ -1089,7 +1091,6 @@ export default function KioskLayout2026({ store }: Props) {
             <div className="kiosk-a-kb" style={{ position: "absolute", inset: 0 }}>
               <Slot src={optinPortrait} label="Promoción del sorteo" fit="contain" bg="#000" />
             </div>
-            <span className="kiosk-a-shine slow" />
           </div>
 
           {/* BANNER QR */}
@@ -1392,7 +1393,6 @@ export default function KioskLayout2026({ store }: Props) {
                     cargada, entraba ahí recortada y desplazaba al opt-in. */}
                 <Slot src={optinLandscape} label="Promoción del sorteo" />
               </div>
-              <span className="kiosk-a-shine slow" />
               <div style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
                 <BottomIcons height={42} iconH={26} onCashier={openCashier} onSupport={openSupport} rounded />
               </div>
