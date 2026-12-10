@@ -33,6 +33,22 @@ import { useSupportSession } from "@/hooks/useSupportSession";
 import { useAuth } from "@/context/auth-context";
 import { usePromos } from "@/hooks/usePromos";
 import { printTicketWithImage, printTicketWithQRCodeOnly } from "@/libs/utils/rawBt";
+import {
+  ATTRACT_CSS,
+  PadLights,
+  JackpotMarquee,
+  MARQUEE_BAND,
+  attractIdleFromParams,
+  useAttractMode,
+  useKeypadDemo,
+  type AttractPhase,
+  type DemoState,
+} from "./KioskAttract";
+import KioskBigDeals from "./KioskBigDeals";
+import KioskTapHand from "./KioskTapHand";
+
+/** Tiendas donde corre el modo atracción (piloto). El resto no lo ve. */
+const ATTRACT_PILOT_STORES = ["merchant-r-street-lar-azul-55-barueri-sp"];
 
 /* ── Medidas nativas del diseño ─────────────────────────────────────────── */
 /* ── Barra superior ────────────────────────────────────────────────────────
@@ -360,9 +376,11 @@ interface KeypadProps {
   /** El apaisado apila icono y palabra en DELETE/SEND; el vertical los alinea. */
   stacked: boolean;
   sending: boolean;
+  /** Modo atracción: tecla que la demo tiene "apretada" (dígito o "send"). */
+  demoPressed?: string | null;
 }
 
-function Keypad({ onDigit, onBackspace, onSend, keyH, gap, stacked, sending }: KeypadProps) {
+function Keypad({ onDigit, onBackspace, onSend, keyH, gap, stacked, sending, demoPressed }: KeypadProps) {
   const key: React.CSSProperties = {
     height: keyH,
     background: "#fff",
@@ -387,7 +405,7 @@ function Keypad({ onDigit, onBackspace, onSend, keyH, gap, stacked, sending }: K
   return (
     <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap, width: "100%" }}>
       {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((n) => (
-        <button key={n} type="button" style={key} onClick={() => onDigit(n)}>
+        <button key={n} type="button" className="kiosk-a-key" data-key={n} data-pressed={demoPressed === n} style={key} onClick={() => onDigit(n)}>
           {n}
         </button>
       ))}
@@ -399,13 +417,16 @@ function Keypad({ onDigit, onBackspace, onSend, keyH, gap, stacked, sending }: K
           </span>
         )}
       </button>
-      <button type="button" style={key} onClick={() => onDigit("0")}>
+      <button type="button" className="kiosk-a-key" data-key="0" data-pressed={demoPressed === "0"} style={key} onClick={() => onDigit("0")}>
         0
       </button>
       <button
         type="button"
         onClick={onSend}
         disabled={sending}
+        className="kiosk-a-key kiosk-a-send"
+        data-key="send"
+        data-pressed={demoPressed === "send"}
         style={{
           ...action,
           background: sending ? PINK_DK : PINK,
@@ -422,9 +443,10 @@ function Keypad({ onDigit, onBackspace, onSend, keyH, gap, stacked, sending }: K
   );
 }
 
-function Display({ digits, height }: { digits: string; height: number }) {
+function Display({ digits, height, demo }: { digits: string; height: number; demo?: DemoState | null }) {
   return (
     <div
+      className="kiosk-a-display"
       style={{
         width: "100%",
         height,
@@ -442,9 +464,23 @@ function Display({ digits, height }: { digits: string; height: number }) {
         boxSizing: "border-box",
       }}
     >
-      <span style={{ color: digits ? INK : "#b0b3b8" }}>
-        {digits ? formatDigits(digits) : "(555) 5555-5555"}
-      </span>
+      {demo ? (
+        // Modo atracción: el número de demo se va escribiendo, y al final la confirmación.
+        demo.done ? (
+          <span className="kiosk-a-done">
+            <IconCheck size={22} /> You&apos;re in! · ¡Ya participas!
+          </span>
+        ) : (
+          <span style={{ color: INK }}>
+            {formatDigits(demo.typed)}
+            <span className="kiosk-a-caret" />
+          </span>
+        )
+      ) : (
+        <span style={{ color: digits ? INK : "#b0b3b8" }}>
+          {digits ? formatDigits(digits) : "(555) 5555-5555"}
+        </span>
+      )}
     </div>
   );
 }
@@ -608,11 +644,20 @@ function Frame({
   base,
   scale,
   children,
+  attract = "off",
+  around,
 }: {
   base: { w: number; h: number };
   scale: number;
   children: React.ReactNode;
+  /** Fase del modo atracción: pone la clase que anima las piezas del lienzo. */
+  attract?: AttractPhase;
+  /** Lo que va alrededor de la pantalla y NO se achica con ella (el marco de focos). */
+  around?: React.ReactNode;
 }) {
+  /* En modo atracción la pantalla se achica para caber en el hueco del marco:
+     la banda ocupa MARQUEE_BAND de cada lado y se deja un aire de 4px. */
+  const fit = Math.min((base.w - 2 * (MARQUEE_BAND + 4)) / base.w, (base.h - 2 * (MARQUEE_BAND + 4)) / base.h);
   return (
     <div
       style={{
@@ -625,8 +670,9 @@ function Frame({
         overflow: "hidden",
       }}
     >
-      <style>{SCAN_CSS}</style>
+      <style>{SCAN_CSS + ATTRACT_CSS}</style>
       <div
+        className={attract === "on" ? "kiosk-attract-on" : undefined}
         style={{
           width: base.w,
           height: base.h,
@@ -637,11 +683,18 @@ function Frame({
           position: "relative",
           overflow: "hidden",
           fontFamily: FONT,
-          display: "flex",
-          flexDirection: "column",
+          ["--kfit" as string]: fit,
         }}
       >
-        {children}
+        {/* La pantalla en sí. Va en su propia caja para poder achicarla entera
+            cuando entra al marco del modo atracción. */}
+        <div
+          className="kiosk-a-content"
+          style={{ position: "relative", width: "100%", height: "100%", display: "flex", flexDirection: "column" }}
+        >
+          {children}
+        </div>
+        {around}
       </div>
     </div>
   );
@@ -796,6 +849,7 @@ export default function KioskLayout2026({ store }: Props) {
   } | null>(null);
   const [error, setError] = useState("");
 
+
   const addDigit = useCallback((n: string) => {
     setError("");
     setDigits((d) => {
@@ -882,6 +936,40 @@ export default function KioskLayout2026({ store }: Props) {
   const openCashier = () => (user ? setDrawerOpen(true) : setLoginOpen(true));
   const openSupport = () => setSupportOpen(true);
 
+  /* Modo atracción: 30 s sin tocar la pantalla y el kiosco se anima solo
+     (ver KioskAttract.tsx). No arranca con un diálogo abierto ni mientras se
+     registra, ni en la tienda que ya tiene su protector de promos. Al
+     encender limpia el número a medio escribir: si el cliente se fue, el
+     siguiente no tiene por qué ver su teléfono. */
+  const hasPromoScreensaver = store?.slug === "c-town-supermarket-442-main-street-hartford-ct-united-states--06118" && !!promoArt;
+  // Por ahora en piloto: solo corre en estas tiendas. Para sumar otra, agregar su slug.
+  const attractEnabled = !!store?.slug && ATTRACT_PILOT_STORES.includes(store.slug);
+  const attractIdleMs = !attractEnabled || hasPromoScreensaver ? 0 : attractIdleFromParams(searchParams);
+  const { phase: attract, wake } = useAttractMode({
+    idleMs: attractIdleMs,
+    paused: privacyOpen || scanOpen || loginOpen || drawerOpen || thanksOpen || surveyOpen || supportOpen || isPending,
+    onStart: () => {
+      setDigits("");
+      setConsent(false);
+      setError("");
+    },
+  });
+  const demo = useKeypadDemo(attract === "on");
+  const demoState = attract === "on" ? demo : null;
+
+  /* Marco de casino alrededor de la pantalla (y superficie táctil para
+     despertar). Al terminar de marcar la demo, sus focos hacen el patrón de
+     premio y explota BIG DEALS. */
+  const marquee = <JackpotMarquee phase={attract} base={base} win={attract === "on" && demo.done} onWake={wake} />;
+  /* La mano que pulsa las teclas de la demo, y la explosión. */
+  const bigDeals =
+    attract !== "off" ? (
+      <>
+        <KioskTapHand demo={demo} visible={attract === "on"} />
+        <KioskBigDeals fire={attract === "on" && demo.done ? demo.cycle : null} visible={attract === "on"} />
+      </>
+    ) : null;
+
   /* El marco ahora vive fuera del componente (ver `Frame` arriba): definido
      acá adentro, cada tecla creaba un tipo de componente nuevo y React
      remontaba el árbol entero — por eso la animación del QR se reiniciaba
@@ -963,7 +1051,7 @@ export default function KioskLayout2026({ store }: Props) {
   if (portrait) {
     return (
       <>
-        <Frame base={base} scale={scale}>
+        <Frame base={base} scale={scale} attract={attract} around={marquee}>
           {/* TOP BAR */}
           <div
             style={{
@@ -996,9 +1084,12 @@ export default function KioskLayout2026({ store }: Props) {
           </div>
 
           {/* HERO */}
-          <div style={{ height: 232, flex: "0 0 auto", position: "relative" }}>
+          <div style={{ height: 232, flex: "0 0 auto", position: "relative", overflow: "hidden", background: "#000" }}>
             {/* Mostrar el arte completo y rellenar el espacio restante con su fondo. */}
-            <Slot src={optinPortrait} label="Promoción del sorteo" fit="contain" bg="#000" />
+            <div className="kiosk-a-kb" style={{ position: "absolute", inset: 0 }}>
+              <Slot src={optinPortrait} label="Promoción del sorteo" fit="contain" bg="#000" />
+            </div>
+            <span className="kiosk-a-shine slow" />
           </div>
 
           {/* BANNER QR */}
@@ -1081,6 +1172,7 @@ export default function KioskLayout2026({ store }: Props) {
           >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 14 }}>
               <div
+                className="kiosk-a-gift"
                 style={{
                   width: 44,
                   height: 44,
@@ -1124,15 +1216,19 @@ export default function KioskLayout2026({ store }: Props) {
                   justifyContent: "center",
                   flex: "0 0 auto",
                 }}
+                className="kiosk-a-phone"
               >
                 <IconPhone size={20} />
               </div>
-              <span style={{ fontSize: 23, color: INK }}>Enter your phone number.</span>
+              {/* En modo atracción pasa a negrita (ver KioskAttract). */}
+              <span className="kiosk-a-prompt" style={{ fontSize: 23, color: INK }}>Enter your phone number.</span>
             </div>
 
-            <div style={{ marginTop: 12 }}>
-              <Display digits={digits} height={56} />
-            </div>
+            {/* Visor + teclado juntos: en modo atracción los rodea un borde de neón
+                con una luz que gira y un resplandor (ver PadLights). */}
+            <div className="kiosk-a-pad" style={{ marginTop: 12 }}>
+              <PadLights />
+              <Display digits={digits} height={56} demo={demoState} />
             <div style={{ marginTop: 14 }}>
               <Keypad
                 onDigit={addDigit}
@@ -1142,7 +1238,9 @@ export default function KioskLayout2026({ store }: Props) {
                 gap={12}
                 stacked={false}
                 sending={isPending}
+                demoPressed={demoState?.pressed}
               />
+            </div>
             </div>
             {errorLine}
 
@@ -1154,7 +1252,7 @@ export default function KioskLayout2026({ store }: Props) {
 
           {/* PROMO INFERIOR */}
           <div style={{ flex: 1, minHeight: 0, margin: "0 20px", position: "relative", overflow: "hidden", background: "#fff" }}>
-            <div style={{ position: "absolute", inset: 0 }}>
+            <div className="kiosk-a-kb-soft" style={{ position: "absolute", inset: 0 }}>
               <Slot src={promoArt || PROMO_PORTRAIT} label="Descuentos exclusivos" fit="contain" bg="#fff" onEnded={nextPromo} />
             </div>
           </div>
@@ -1164,6 +1262,7 @@ export default function KioskLayout2026({ store }: Props) {
           </div>
         </Frame>
         {dialogs}
+        {bigDeals}
         {screensaver}
       </>
     );
@@ -1172,7 +1271,7 @@ export default function KioskLayout2026({ store }: Props) {
   /* ══ APAISADO ══════════════════════════════════════════════════════════ */
   return (
     <>
-      <Frame base={base} scale={scale}>
+      <Frame base={base} scale={scale} attract={attract} around={marquee}>
         {/* TOP BAR */}
         <div
           style={{
@@ -1223,8 +1322,12 @@ export default function KioskLayout2026({ store }: Props) {
               // Las puntas del SVG redondean unos 14px.
               borderRadius: 14,
               transform: `skewX(-${SKEW}deg)`,
+              // Para el brillo del modo atracción, que no se salga del panel.
+              position: "relative",
+              overflow: "hidden",
             }}
           >
+            <span className="kiosk-a-shine" />
             <div
               style={{
                 display: "flex",
@@ -1235,6 +1338,7 @@ export default function KioskLayout2026({ store }: Props) {
               }}
             >
             <div
+              className="kiosk-a-gift"
               style={{
                 width: 56,
                 height: 56,
@@ -1280,14 +1384,15 @@ export default function KioskLayout2026({ store }: Props) {
         <div style={{ flex: 1, display: "flex", minHeight: 0, background: "#000", padding: "10px 12px 12px", boxSizing: "border-box" }}>
           <div style={{ flex: 1, display: "flex", minHeight: 0, borderRadius: 18, overflow: "hidden" }}>
             {/* IZQUIERDA */}
-            <div style={{ width: 326, flex: "0 0 auto", position: "relative", background: "#1a0a12", display: "flex", flexDirection: "column" }}>
-              <div style={{ position: "absolute", inset: 0 }}>
+            <div style={{ width: 326, flex: "0 0 auto", position: "relative", overflow: "hidden", background: "#1a0a12", display: "flex", flexDirection: "column" }}>
+              <div className="kiosk-a-kb" style={{ position: "absolute", inset: 0 }}>
                 {/* Siempre el arte del opt-in, nunca una promo de la tienda: este panel
                     es la pieza que invita a registrarse, y es la que está pegada al
                     teclado. Antes tomaba `art[0]` y si la tienda tenía una promo
                     cargada, entraba ahí recortada y desplazaba al opt-in. */}
                 <Slot src={optinLandscape} label="Promoción del sorteo" />
               </div>
+              <span className="kiosk-a-shine slow" />
               <div style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
                 <BottomIcons height={42} iconH={26} onCashier={openCashier} onSupport={openSupport} rounded />
               </div>
@@ -1312,19 +1417,23 @@ export default function KioskLayout2026({ store }: Props) {
                     justifyContent: "center",
                     flex: "0 0 auto",
                   }}
+                  className="kiosk-a-phone"
                 >
                   <IconPhone size={22} />
                 </div>
                 {/* En un renglón sí o sí: partido en dos se leía como dos frases y
                     empujaba el teclado hacia abajo. El centro se ensanchó de 425
                     a 484px sacándole ancho a los dos paneles de arte. */}
-                <span style={{ fontSize: 26, color: INK, whiteSpace: "nowrap" }}>Enter your phone number.</span>
+                {/* En modo atracción pasa a negrita (ver KioskAttract). */}
+                <span className="kiosk-a-prompt" style={{ fontSize: 26, color: INK, whiteSpace: "nowrap" }}>Enter your phone number.</span>
               </div>
 
-              <div style={{ width: "100%", maxWidth: 396, marginTop: 10 }}>
-                <Display digits={digits} height={54} />
-              </div>
-              <div style={{ width: "100%", maxWidth: 396, marginTop: 10 }}>
+              {/* Visor + teclado juntos: en modo atracción los rodea un borde de neón
+                  con una luz que gira y un resplandor (ver PadLights). */}
+              <div className="kiosk-a-pad" style={{ width: "100%", maxWidth: 396, marginTop: 10 }}>
+                <PadLights />
+                <Display digits={digits} height={54} demo={demoState} />
+              <div style={{ width: "100%", marginTop: 10 }}>
                 <Keypad
                   onDigit={addDigit}
                   onBackspace={() => setDigits((d) => d.slice(0, -1))}
@@ -1333,7 +1442,9 @@ export default function KioskLayout2026({ store }: Props) {
                   gap={10}
                   stacked
                   sending={isPending}
+                  demoPressed={demoState?.pressed}
                 />
+              </div>
               </div>
               {errorLine}
 
@@ -1351,7 +1462,7 @@ export default function KioskLayout2026({ store }: Props) {
 
             {/* DERECHA */}
             <div style={{ width: 470, flex: "0 0 auto", position: "relative", background: "#fff", overflow: "hidden" }}>
-              <div style={{ position: "absolute", inset: 0 }}>
+              <div className="kiosk-a-kb-soft" style={{ position: "absolute", inset: 0 }}>
                 {/* Las promos cargadas (imagen o video) tienen prioridad; sin promos se usa el respaldo horizontal. */}
                 <div style={{ width: "100%", height: "100%", transform: promoArt ? undefined : "scale(1.3)" }}>
                   <Slot src={promoArt || PROMO_LANDSCAPE} label="Descuentos exclusivos" fit="contain" bg="#fff" onEnded={nextPromo} />
@@ -1423,6 +1534,7 @@ export default function KioskLayout2026({ store }: Props) {
 
       </Frame>
       {dialogs}
+      {bigDeals}
       {screensaver}
     </>
   );
