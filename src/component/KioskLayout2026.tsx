@@ -93,6 +93,8 @@ const TICKET_ART =
 
 const OPTIN_V = "/kiosk2026/christmas-tv-vertical.jpeg";
 const OPTIN_H = "/kiosk2026/christmas-tv-horizontal.jpeg";
+const GENERIC_OPTIN_V = "/kiosk2026/christmas-vip-deals-vertical.png";
+const GENERIC_OPTIN_H = "/kiosk2026/christmas-vip-deals-horizontal.png";
 const PROMO_LANDSCAPE = "/kiosk2026/discounts-tablet-landscape.png";
 const PROMO_PORTRAIT = "/kiosk2026/discounts-tablet-portrait.png";
 
@@ -825,14 +827,20 @@ export default function KioskLayout2026({ store }: Props) {
 
   const { src: promoArt, next: nextPromo } = useStorePromoArt(store?._id, portrait, 6000, supportOpen);
 
-  /* Arte del opt-in: manda lo que Marketing cargue en el sorteo desde el panel
+  /* Generic Opt-In usa siempre las piezas de Get VIP deals.
+     En los demás opt-ins manda lo que Marketing cargue en el sorteo desde el panel
      (Sweepstakes → crear/editar). Los archivos estáticos quedan de respaldo:
      una tablet sin sorteo activo, o un sorteo al que todavía no le subieron el
      arte, no puede quedarse con el hueco vacío en sala.
      Ojo con los nombres: el banner "landscape" es el que se ve con la tablet
      acostada, y ahí el hueco es un panel ALTO y angosto. */
-  const optinLandscape = sweepstake?.kioskBannerLandscape || OPTIN_V;
-  const optinPortrait = sweepstake?.kioskBannerPortrait || OPTIN_H;
+  const isGenericOptin = String(sweepstake?.optinType ?? "").trim().toLowerCase() === "generic";
+  const optinLandscape = isGenericOptin
+    ? GENERIC_OPTIN_V
+    : sweepstake?.kioskBannerLandscape || OPTIN_V;
+  const optinPortrait = isGenericOptin
+    ? GENERIC_OPTIN_H
+    : sweepstake?.kioskBannerPortrait || OPTIN_H;
 
   const [digits, setDigits] = useState("");
   const [consent, setConsent] = useState(false);
