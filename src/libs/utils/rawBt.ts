@@ -148,7 +148,7 @@ export function fillTicketTemplate(
 /* RawBT toma un iframe por trabajo; varios en el mismo tick se pisan, así que
    las copias salen espaciadas. */
 function sendToRawBT(base64Image: string, copies = 1) {
-  const n = Math.min(Math.max(Math.floor(copies) || 1, 1), 5);
+  const n = Math.min(Math.max(Math.floor(copies) || 1, 1), 20);
   for (let i = 0; i < n; i++) {
     setTimeout(() => {
       const iframe = document.createElement("iframe");
