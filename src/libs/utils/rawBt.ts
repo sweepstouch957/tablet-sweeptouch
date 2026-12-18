@@ -145,19 +145,48 @@ export function fillTicketTemplate(
     .map((line) => line.replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m));
 }
 
-/* RawBT toma un iframe por trabajo; varios en el mismo tick se pisan, así que
-   las copias salen espaciadas. */
+function openRawBT(dataUrl: string) {
+  const iframe = document.createElement("iframe");
+  iframe.style.display = "none";
+  iframe.src = `rawbt:${dataUrl}`;
+  document.body.appendChild(iframe);
+  setTimeout(() => iframe.remove(), 2000);
+}
+
+/* Varias copias = UN solo trabajo: los tickets van uno debajo del otro con una
+   línea punteada para cortar. Antes se abría un `rawbt:` por copia (cada 2.5 s) y
+   la tablet dejaba de aceptarlos a partir del 5º (18 dic 2026: pedían 10, salían 5). */
 function sendToRawBT(base64Image: string, copies = 1) {
   const n = Math.min(Math.max(Math.floor(copies) || 1, 1), 20);
-  for (let i = 0; i < n; i++) {
-    setTimeout(() => {
-      const iframe = document.createElement("iframe");
-      iframe.style.display = "none";
-      iframe.src = `rawbt:${base64Image}`;
-      document.body.appendChild(iframe);
-      setTimeout(() => iframe.remove(), 2000);
-    }, i * 2500);
-  }
+  if (n === 1) return openRawBT(base64Image);
+
+  const img = new Image();
+  img.onload = () => {
+    const GAP = 60; // espacio para cortar entre tickets
+    const canvas = document.createElement("canvas");
+    canvas.width = img.width;
+    canvas.height = img.height * n + GAP * (n - 1);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return openRawBT(base64Image);
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    for (let i = 0; i < n; i++) {
+      const y = i * (img.height + GAP);
+      ctx.drawImage(img, 0, y);
+      if (i < n - 1) {
+        ctx.strokeStyle = "#000";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([12, 10]);
+        ctx.beginPath();
+        ctx.moveTo(0, y + img.height + GAP / 2);
+        ctx.lineTo(canvas.width, y + img.height + GAP / 2);
+        ctx.stroke();
+      }
+    }
+    openRawBT(canvas.toDataURL("image/png"));
+  };
+  img.onerror = () => openRawBT(base64Image);
+  img.src = base64Image;
 }
 
 export function printTicketWithImage(
